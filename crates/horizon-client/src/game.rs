@@ -18502,27 +18502,7 @@ impl ApplicationHandler for Game<'_> {
         };
         horizon_client::window::settle_created_fullscreen(&window, fullscreen);
         drop(window_step);
-        let inner = window.inner_size();
-        log::info!(
-            "Horizon window: {}x{} physical pixels at scale {}",
-            inner.width,
-            inner.height,
-            window.scale_factor()
-        );
-        // iOS: the same geometry in UIKit's terms (horizon-hdr holds the unsafe code), because a
-        // picture in the corner of the screen is a disagreement between these and the surface's.
-        #[cfg(target_os = "ios")]
-        {
-            use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
-            if let Ok(handle) = window.window_handle()
-                && let RawWindowHandle::UiKit(view) = handle.as_raw()
-            {
-                log::info!(
-                    "Horizon iOS view: {}",
-                    horizon_hdr::ios_view::describe(view.ui_view.as_ptr())
-                );
-            }
-        }
+        note_geometry(&window);
         horizon_client::telemetry::note_display(&window);
         match self.new_renderer(window.clone()) {
             Ok(r) => {
@@ -22433,6 +22413,32 @@ fn hwnd(window: &Window) -> Option<isize> {
     }
 }
 
+/// What the window is, in the log: winit's number for it, and on iOS UIKit's for the view the
+/// frames are drawn into. A picture in the corner of a phone's screen is those disagreeing, and
+/// a device has no debugger to say so.
+pub(crate) fn note_geometry(window: &Window) {
+    let inner = window.inner_size();
+    log::info!(
+        "Horizon window: {}x{} physical pixels at scale {}",
+        inner.width,
+        inner.height,
+        window.scale_factor()
+    );
+    #[cfg(target_os = "ios")]
+    {
+        use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::UiKit(view) = handle.as_raw()
+        {
+            let view = view.ui_view.as_ptr();
+            if let Some((width, height)) = horizon_hdr::ios_view::fit_to_window(view) {
+                log::info!("Horizon iOS: the view is {width}x{height} pixels");
+            }
+            log::info!("Horizon iOS view: {}", horizon_hdr::ios_view::describe(view));
+        }
+    }
+}
+
 fn loading_frame(hud: &HudBatch) -> Frame<'_> {
     Frame {
         weather: &[],
@@ -22868,27 +22874,7 @@ impl Loading {
         };
         horizon_client::window::settle_created_fullscreen(&window, fullscreen);
         drop(window_step);
-        let inner = window.inner_size();
-        log::info!(
-            "Horizon window: {}x{} physical pixels at scale {}",
-            inner.width,
-            inner.height,
-            window.scale_factor()
-        );
-        // iOS: the same geometry in UIKit's terms (horizon-hdr holds the unsafe code), because a
-        // picture in the corner of the screen is a disagreement between these and the surface's.
-        #[cfg(target_os = "ios")]
-        {
-            use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
-            if let Ok(handle) = window.window_handle()
-                && let RawWindowHandle::UiKit(view) = handle.as_raw()
-            {
-                log::info!(
-                    "Horizon iOS view: {}",
-                    horizon_hdr::ios_view::describe(view.ui_view.as_ptr())
-                );
-            }
-        }
+        note_geometry(&window);
         horizon_client::telemetry::note_display(&window);
         // The renderer takes seconds to build and winit's window sits white
         // until the first frame presents, so paint the boot screen on it and

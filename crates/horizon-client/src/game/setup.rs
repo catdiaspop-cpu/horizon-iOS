@@ -179,15 +179,20 @@ impl Setup {
             }
             return;
         }
-        let attributes = horizon_client::window::with_horizon_icon(
-            Window::default_attributes().with_title("Horizon"),
-        )
-        .with_inner_size(winit::dpi::LogicalSize::new(1040.0, 700.0));
+        // On iOS the size asked for here would be a view of that size inside the screen, and the
+        // picture would sit in its corner; `request_inner_size` drops the request there.
+        let attributes = horizon_client::window::request_inner_size(
+            horizon_client::window::with_horizon_icon(
+                Window::default_attributes().with_title("Horizon"),
+            ),
+            [1040.0, 700.0],
+        );
         let made = event_loop
             .create_window(attributes)
             .map_err(Into::into)
             .and_then(|window| {
                 let window = Arc::new(window);
+                super::note_geometry(&window);
                 let renderer = loading_renderer(
                     window.clone(),
                     false,

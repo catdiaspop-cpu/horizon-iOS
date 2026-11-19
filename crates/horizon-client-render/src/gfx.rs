@@ -2088,6 +2088,37 @@ fn frame_format(
     }
 }
 
+/// The size the frames are drawn at. iOS: the view's, pinned to its window first - winit sizes
+/// its view from the attributes the game asked for, and a view of that size inside the screen
+/// leaves the picture in a corner of it (`horizon_hdr::ios_view::fit_to_window` explains).
+fn framebuffer_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
+    #[cfg(target_os = "ios")]
+    if let Some(size) = ios_framebuffer_size(window) {
+        return size;
+    }
+    window.inner_size()
+}
+
+/// The iOS view's size in pixels, or `None` when the window has no UIKit view to ask.
+#[cfg(target_os = "ios")]
+fn ios_framebuffer_size(window: &winit::window::Window) -> Option<winit::dpi::PhysicalSize<u32>> {
+    use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::UiKit(view) = handle.as_raw() else {
+        return None;
+    };
+    let (width, height) = horizon_hdr::ios_view::fit_to_window(view.ui_view.as_ptr())?;
+    let inner = window.inner_size();
+    if (width, height) != (inner.width, inner.height) {
+        log::info!(
+            "Horizon iOS: drawing at {width}x{height} pixels, not winit's {}x{}",
+            inner.width,
+            inner.height
+        );
+    }
+    Some(winit::dpi::PhysicalSize::new(width, height))
+}
+
 /// Opens a device on the first of `backend_order`'s backends that gives one.
 /// Offscreen rendering needs no surface, so it can use a GPU the window's
 /// display cannot present from (a headless compositor).
@@ -2649,7 +2680,7 @@ impl Renderer {
         }
         let info = adapter.get_info();
         crate::graphics::suggest_reduced_far_detail(crate::graphics::lod_capped(&info));
-        let size = window.inner_size();
+        let size = framebuffer_size(&window);
         let max_side = device.limits().max_texture_dimension_2d;
         let (config, present_modes, hdr_output) = if let Some(surface) = &surface {
             let mut config = surface
