@@ -421,10 +421,11 @@ impl Settings {
         };
         // The sections' meshes and the far terrain's tiles are what fills the heap: the render
         // distance bounds the first, the LOD distance the second.
+        // `simulation_distance` starts at 5 (the field's range), so the cuts do not go under it.
         let (distance, simulation, lod) = if available < 700 * MB {
-            (3, 4, 0)
+            (3, 5, 0)
         } else if available < 1100 * MB {
-            (4, 4, 0)
+            (4, 5, 0)
         } else if available < 1600 * MB {
             (5, 6, 8)
         } else {
