@@ -124,6 +124,28 @@ pub fn resident_bytes() -> Option<u64> {
     None
 }
 
+/// The bytes this app may still allocate before the system kills it: `os_proc_available_memory`,
+/// which on iOS is a fraction of the device's RAM and shrinks as the phone's other apps fill it.
+/// `hw.memsize` answers a different question - what the hardware has - and building a world for
+/// that answer is how a phone's app gets killed with nothing in its log but the last line it
+/// wrote.
+#[cfg(target_os = "ios")]
+pub fn available_bytes() -> Option<u64> {
+    // SAFETY: `os_proc_available_memory` takes no arguments, reads no state the caller owns and
+    // returns the calling process's own headroom; libSystem has it since iOS 13.
+    unsafe extern "C" {
+        fn os_proc_available_memory() -> usize;
+    }
+    let bytes = unsafe { os_proc_available_memory() };
+    (bytes > 0).then_some(bytes as u64)
+}
+
+/// A system with no such call: the settings fall back to the device's RAM.
+#[cfg(not(target_os = "ios"))]
+pub fn available_bytes() -> Option<u64> {
+    None
+}
+
 /// The machine's RAM in bytes, as `hw.memsize` reports it. The settings use it on a phone
 /// to size the world to what the device has before the first frame shows its stutter.
 #[cfg(target_vendor = "apple")]

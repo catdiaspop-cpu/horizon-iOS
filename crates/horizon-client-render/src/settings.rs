@@ -396,6 +396,10 @@ impl Settings {
         // Only the first start's defaults: what the player sets afterwards stays.
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let settings = if first_run { settings.fit_phone() } else { settings };
+        // And every start, not only the first: iOS's headroom for the app is not the device's
+        // RAM, and it shrinks while the phone is used.
+        #[cfg(target_os = "ios")]
+        let settings = settings.fit_available_memory();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let _ = first_run;
         settings.describe_for_crashes();
@@ -405,6 +409,48 @@ impl Settings {
             ..settings
         }
     }
+    /// iOS: the world has to fit what the system gives this app, not what the device has. A
+    /// mini with 4 GB gives an app around a gigabyte before it kills it (and the log ends without
+    /// a word), while `hw.memsize` reports the whole 3683 MB - the number `fit_phone` was sizing
+    /// to. Every start asks `os_proc_available_memory` and cuts the world to the answer.
+    #[cfg(target_os = "ios")]
+    fn fit_available_memory(mut self) -> Self {
+        const MB: u64 = 1024 * 1024;
+        let Some(available) = horizon_threads::process_memory::available_bytes() else {
+            return self;
+        };
+        // The sections' meshes and the far terrain's tiles are what fills the heap: the render
+        // distance bounds the first, the LOD distance the second.
+        let (distance, simulation, lod) = if available < 700 * MB {
+            (3, 4, 0)
+        } else if available < 1100 * MB {
+            (4, 4, 0)
+        } else if available < 1600 * MB {
+            (5, 6, 8)
+        } else {
+            (6, 6, self.horizon.lod_distance)
+        };
+        let before = (self.render_distance, self.simulation_distance, self.horizon.lod_distance);
+        self.render_distance = self.render_distance.min(distance);
+        self.simulation_distance = self.simulation_distance.min(simulation);
+        self.horizon.lod_distance = self.horizon.lod_distance.min(lod);
+        if self.horizon.workers == 0 || self.horizon.workers > 2 {
+            self.horizon.workers = 2;
+        }
+        log::info!(
+            "Horizon: iOS gives this app {} MB more; render distance {} -> {}, simulation {} -> {}, \
+             LOD distance {} -> {}",
+            available / MB,
+            before.0,
+            self.render_distance,
+            before.1,
+            self.simulation_distance,
+            before.2,
+            self.horizon.lod_distance
+        );
+        self
+    }
+
     /// Phones under 7 GiB (Redmi Note 9 Pro is 6 GB) stall and get killed on
     /// Java servers at the desktop default of 12 chunks: the client cannot
     /// answer keep-alives, so the tab list shows thousands of ms, then the

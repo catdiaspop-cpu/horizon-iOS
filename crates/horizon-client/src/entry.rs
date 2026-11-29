@@ -6,6 +6,32 @@ pub fn main() {
     main_with(Default::default());
 }
 
+/// A line every twenty seconds with the app's memory, on iOS: the system kills an app that goes
+/// over the headroom it gives it and leaves no crash report behind, so these lines are what the
+/// end of a log has to show instead - and `os_proc_available_memory` is the headroom itself.
+#[cfg(target_os = "ios")]
+fn spawn_memory_log() {
+    std::thread::spawn(|| {
+        const MB: u64 = 1024 * 1024;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let resident = horizon_threads::process_memory::resident_bytes();
+            let left = horizon_threads::process_memory::available_bytes();
+            match (resident, left) {
+                (Some(resident), Some(left)) => log::info!(
+                    "Horizon: {} MB resident, {} MB left to the app",
+                    resident / MB,
+                    left / MB
+                ),
+                (Some(resident), None) => {
+                    log::info!("Horizon: {} MB resident", resident / MB);
+                }
+                _ => {}
+            }
+        }
+    });
+}
+
 /// The `build-stamp.txt` the packaging scripts write beside the executable, if this build has one.
 fn build_stamp() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
@@ -123,6 +149,8 @@ pub fn main_with(mods: crate::mod_api::Mods) {
         if let Some(stamp) = build_stamp() {
             log::info!("Horizon build {stamp}");
         }
+        #[cfg(target_os = "ios")]
+        spawn_memory_log();
         crash::install(home.clone(), side);
     }
     let renderers = crate::mod_api::mods()
