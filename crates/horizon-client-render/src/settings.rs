@@ -431,23 +431,43 @@ impl Settings {
         } else {
             (6, 6, self.horizon.lod_distance)
         };
-        let before = (self.render_distance, self.simulation_distance, self.horizon.lod_distance);
+        let before = (
+            self.render_distance,
+            self.simulation_distance,
+            self.horizon.lod_distance,
+            self.horizon.texture_budget_mib,
+        );
         self.render_distance = self.render_distance.min(distance);
         self.simulation_distance = self.simulation_distance.min(simulation);
         self.horizon.lod_distance = self.horizon.lod_distance.min(lod);
         if self.horizon.workers == 0 || self.horizon.workers > 2 {
             self.horizon.workers = 2;
         }
+        // The block and item atlases are the largest thing the game makes before the first world
+        // frame, and on a phone the GPU's memory is the app's: 256 MiB of textures against a
+        // gigabyte of headroom leaves nothing for the meshes that follow.
+        if available < 1600 * MB {
+            let budget = if available < 1100 * MB { 96 } else { 128 };
+            if self.horizon.texture_budget_mib == 0 || self.horizon.texture_budget_mib > budget {
+                self.horizon.texture_budget_mib = budget;
+            }
+            if self.mipmap_levels > 2 {
+                self.mipmap_levels = 2;
+            }
+            self.entity_shadows = false;
+        }
         log::info!(
             "Horizon: iOS gives this app {} MB more; render distance {} -> {}, simulation {} -> {}, \
-             LOD distance {} -> {}",
+             LOD distance {} -> {}, texture budget {} -> {} MiB",
             available / MB,
             before.0,
             self.render_distance,
             before.1,
             self.simulation_distance,
             before.2,
-            self.horizon.lod_distance
+            self.horizon.lod_distance,
+            before.3,
+            self.horizon.texture_budget_mib
         );
         self
     }

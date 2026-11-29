@@ -32,6 +32,19 @@ on:
         description: "Make horizon-derived.zip (a few MB) instead of the app"
         type: boolean
         default: false
+      # cpal's iOS backend is the first thing the title screen opens, and a stream that fails
+      # there takes the app with it. Off unless a run is about the sound.
+      audio:
+        description: "Build with sound (cpal on iOS, untested here)"
+        type: boolean
+        default: false
+      # com.apple.developer.kernel.increased-memory-limit: a restricted entitlement, so only a
+      # profile that carries it can sign the result (a paid account or TrollStore). The IPA
+      # installs with it or fails to install, never silently without it.
+      memorylimit:
+        description: "Sign with the increased memory limit (needs a paid account)"
+        type: boolean
+        default: false
   push:
     branches: ["android-port", "main", "master"]
 
@@ -128,6 +141,9 @@ jobs:
           # `fast` is release code without thin LTO and with 16 codegen units: quick to iterate
           # on, a few percent slower on the device. The `optimized` input asks for `release`.
           PROFILE: ${{ inputs.optimized && 'release' || 'fast' }}
+          # Sound only when the run asks for it (see the `audio` input).
+          FEATURES: ${{ inputs.audio && 'audio' || '' }}
+          HORIZON_IOS_MEMORY_LIMIT: ${{ inputs.memorylimit && '1' || '0' }}
           # The bundle takes the prepared folder instead of a copy of it.
           HORIZON_IOS_MOVE_RESOURCES: "1"
         run: |

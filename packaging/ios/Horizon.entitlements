@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- `packaging/ios/build_ipa.sh` passes this to codesign only when HORIZON_IOS_MEMORY_LIMIT=1.
+
+     `com.apple.developer.kernel.increased-memory-limit` raises the amount of memory the system
+     lets this app map before it kills it - the ceiling `os_proc_available_memory` reports, and
+     the one a 4 GB phone puts a whole game under. It is a restricted entitlement: the profile
+     that signs the app has to carry it, which a paid developer account can ask for and a free
+     Apple ID cannot (Sideloadly then fails to install the IPA at all, rather than sign it
+     without the entitlement). Hence the switch: on for a build signed by such an account or by
+     TrollStore, off for everything else. -->
+<plist version="1.0">
+<dict>
+    <key>com.apple.developer.kernel.increased-memory-limit</key>
+    <true/>
+</dict>
+</plist>

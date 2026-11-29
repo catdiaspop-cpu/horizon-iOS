@@ -8,7 +8,9 @@ cd "$(dirname "$0")/../.."
 TARGET="${HORIZON_IOS_TARGET:-aarch64-apple-ios}"
 PROFILE="${PROFILE:-release}"
 # Controllers (gilrs) are the desktop's: the phones use Horizon's own touch controls.
-FEATURES="${FEATURES:-audio}"
+# Sound is off unless asked for (`FEATURES=audio`): cpal's iOS backend is the first thing the
+# title screen opens, and an audio stream that fails there takes the whole app with it.
+FEATURES="${FEATURES-}"
 # The release this IPA is, as the APK build reads the manifest: the game names it in its log
 # and reports (horizon-core release.rs) instead of the crate's version.
 export HORIZON_VERSION="${HORIZON_VERSION:-$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' packaging/android/AndroidManifest.xml)}"
@@ -21,7 +23,7 @@ APP="$OUT/Payload/Horizon.app"
 
 echo "[+] Building horizon-client for $TARGET ($PROFILE, features: $FEATURES)"
 cargo build --profile "$PROFILE" --target "$TARGET" -p horizon-client --bin horizon-client \
-  --no-default-features --features "$FEATURES"
+  --no-default-features ${FEATURES:+--features "$FEATURES"}
 
 rm -rf "$OUT/Payload"
 mkdir -p "$APP"
@@ -49,7 +51,18 @@ printf 'APPL????' > "$APP/PkgInfo"
 
 # An ad hoc signature: no team, no profile. Enough for a jailbroken device and for `simctl`
 # style sideloads; Xcode's own signing replaces it for a normal developer account.
-codesign --force --sign - --timestamp=none "$APP" 2>/dev/null ||
+# A restricted entitlement (more memory than the system's default ceiling) only when the signing
+# profile carries it - see Horizon.entitlements; a free Apple ID cannot, and naming it there makes
+# the install fail instead of the app.
+SIGN_ENTITLEMENTS=""
+if [ "${HORIZON_IOS_MEMORY_LIMIT:-0}" = "1" ]; then
+  SIGN_ENTITLEMENTS="--entitlements packaging/ios/Horizon.entitlements"
+  echo "[+] signing with the increased memory limit (Horizon.entitlements)"
+fi
+# Unquoted on purpose: empty means no words at all (macOS's bash is 3.2, where an empty array
+# under `set -u` is an error).
+# shellcheck disable=SC2086
+codesign --force --sign - --timestamp=none $SIGN_ENTITLEMENTS "$APP" 2>/dev/null ||
   echo "warning: codesign failed (no signing identity on this host); the IPA is unsigned" >&2
 
 (cd "$OUT" && rm -f Horizon.ipa && zip -qry Horizon.ipa Payload)
