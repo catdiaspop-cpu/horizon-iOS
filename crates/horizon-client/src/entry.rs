@@ -6,6 +6,14 @@ pub fn main() {
     main_with(Default::default());
 }
 
+/// The `build-stamp.txt` the packaging scripts write beside the executable, if this build has one.
+fn build_stamp() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let text = std::fs::read_to_string(exe.parent()?.join("build-stamp.txt")).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
 /// The phone's folders, before anything reads them. Android's entry point does this from the
 /// activity's paths (`android_main.rs`); iOS's from its own container, because the executable's
 /// `main` is what iOS runs, on the main thread where winit's event loop must be made.
@@ -110,6 +118,11 @@ pub fn main_with(mods: crate::mod_api::Mods) {
         );
         // The log's first line names the build, so a bug report that carries the log says which one it was.
         log::info!("Horizon {}", crash::version());
+        // And the commit it was made from: the packaging scripts put it beside the executable, so
+        // a report from a device can be told from one of an older install of the same version.
+        if let Some(stamp) = build_stamp() {
+            log::info!("Horizon build {stamp}");
+        }
         crash::install(home.clone(), side);
     }
     let renderers = crate::mod_api::mods()

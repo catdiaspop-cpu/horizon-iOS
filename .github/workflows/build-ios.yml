@@ -110,10 +110,16 @@ jobs:
           ./packaging/ios/build_ipa.sh 2>&1 | tee build.log
           df -h /
 
+      - name: Note the commit this build is
+        id: stamp
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       - name: Upload Horizon.ipa
         uses: actions/upload-artifact@v4
         with:
-          name: Horizon-iOS-${{ inputs.full && 'full' || 'slim' }}
+          # The commit in the artifact's name, the same one the app's log prints: the two
+          # together say whether the install on the device is the build that was just made.
+          name: Horizon-iOS-${{ inputs.full && 'full' || 'slim' }}-${{ steps.stamp.outputs.short }}
           path: target/ios/Horizon.ipa
           if-no-files-found: error
 

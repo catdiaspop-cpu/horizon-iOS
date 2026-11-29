@@ -27,6 +27,10 @@ rm -rf "$OUT/Payload"
 mkdir -p "$APP"
 cp "target/$TARGET/$PROFILE/horizon-client" "$APP/Horizon"
 chmod +x "$APP/Horizon"
+# Which build this is, beside the executable: the log names it at startup ("Horizon build ..."),
+# so a report from a device says whether it is the build that was just made.
+printf '%s %s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo no-git)" \
+  "$(date -u +%Y-%m-%dT%H:%MZ)" > "$APP/build-stamp.txt"
 # The game looks for `resources` beside its executable (game/options.rs), which is the bundle.
 if [ -d ".local/horizon-client/26.3" ]; then
   # CI moves it: the runner's disk is 14 GB and the prepared folder is a gigabyte more. On a
