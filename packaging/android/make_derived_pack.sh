@@ -6,7 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SRC="${1:-.local/horizon-client/26.3}"
-OUT="$(realpath -m "${2:-target/android/horizon-derived.zip}")"
+# An absolute path without `realpath -m`, which macOS's does not have (the iOS workflow runs
+# this on a macOS runner): the default is relative to the repository root, made absolute here.
+OUT="${2:-target/android/horizon-derived.zip}"
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 python3 - "$SRC" "$OUT" <<'PY'
 import os, sys, zipfile
 src, out = sys.argv[1], sys.argv[2]
