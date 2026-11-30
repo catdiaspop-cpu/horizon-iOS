@@ -23000,9 +23000,11 @@ impl Loading {
             self.started.elapsed().as_millis()
         );
         self.menu.set_root(root, &self.settings);
+        log::info!("Horizon: the menu knows its root");
         self.gui = Some(gui);
         self.title_drawn = false;
         horizon_client::ui_theme::reset_atlas();
+        log::info!("Horizon: the menu's atlas is reset");
         self.apply_menu_settings();
         let Some(window) = self.window.clone() else {
             return;
@@ -23011,6 +23013,7 @@ impl Loading {
         if let Some(renderer) = &mut self.renderer {
             renderer.release_surface();
         }
+        log::info!("Horizon: the title renderer's surface is released");
         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
         let _step = startup::step("renderer.title_artwork");
         match loading_renderer(
@@ -23022,6 +23025,7 @@ impl Loading {
             self.settings.horizon.api,
         ) {
             Ok(r) => {
+                log::info!("Horizon: the title renderer is ready");
                 horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
                 self.renderer = Some(r);
             }

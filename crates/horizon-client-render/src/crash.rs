@@ -579,6 +579,13 @@ pub fn install(home: PathBuf, side: &'static str) {
             return;
         }
         default(info);
+        // Into the log too: on a device the report is a file in the game folder, and the log is
+        // what a player can see and send. `deliver` below is the report itself.
+        log::error!(
+            "Horizon crashed: {} (thread {})",
+            panic_message(info),
+            thread_name(side)
+        );
         let main = std::thread::current().name() == Some("main");
         if main {
             deliver(&home, panic_report(info, side));

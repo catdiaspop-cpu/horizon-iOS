@@ -446,11 +446,13 @@ impl Settings {
         // The block and item atlases are the largest thing the game makes before the first world
         // frame, and on a phone the GPU's memory is the app's: 256 MiB of textures against a
         // gigabyte of headroom leaves nothing for the meshes that follow.
+        // Whatever the headroom says: the title screen builds its atlases again while the old
+        // ones are still alive, so the peak is twice this, and a phone's GPU memory is the app's.
+        let budget = if available < 1100 * MB { 96 } else { 128 };
+        if self.horizon.texture_budget_mib == 0 || self.horizon.texture_budget_mib > budget {
+            self.horizon.texture_budget_mib = budget;
+        }
         if available < 1600 * MB {
-            let budget = if available < 1100 * MB { 96 } else { 128 };
-            if self.horizon.texture_budget_mib == 0 || self.horizon.texture_budget_mib > budget {
-                self.horizon.texture_budget_mib = budget;
-            }
             if self.mipmap_levels > 2 {
                 self.mipmap_levels = 2;
             }
