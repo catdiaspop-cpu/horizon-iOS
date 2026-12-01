@@ -22999,13 +22999,23 @@ impl Loading {
             "Horizon: loading the title artwork after {} ms",
             self.started.elapsed().as_millis()
         );
+        // Which step took how long, written to the log at once: the system ends an app for a
+        // main thread that stays away too long, and the last line then says where it was.
+        let mut step = Instant::now();
+        let mut mark = |what: &str| {
+            log::info!("Horizon: {what} in {} ms", step.elapsed().as_millis());
+            horizon_client::logging::flush();
+            step = Instant::now();
+        };
         self.menu.set_root(root, &self.settings);
-        log::info!("Horizon: the menu knows its root");
+        mark("the menu knows its root");
         self.gui = Some(gui);
         self.title_drawn = false;
+        mark("the menu bundle is set");
         horizon_client::ui_theme::reset_atlas();
-        log::info!("Horizon: the menu's atlas is reset");
+        mark("the menu atlas is reset");
         self.apply_menu_settings();
+        mark("the menu settings are applied");
         let Some(window) = self.window.clone() else {
             return;
         };
@@ -23013,7 +23023,7 @@ impl Loading {
         if let Some(renderer) = &mut self.renderer {
             renderer.release_surface();
         }
-        log::info!("Horizon: the title renderer's surface is released");
+        mark("the title renderer's surface is released");
         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
         let _step = startup::step("renderer.title_artwork");
         match loading_renderer(
@@ -23025,7 +23035,7 @@ impl Loading {
             self.settings.horizon.api,
         ) {
             Ok(r) => {
-                log::info!("Horizon: the title renderer is ready");
+                mark("the title renderer is ready");
                 horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
                 self.renderer = Some(r);
             }

@@ -14,7 +14,7 @@ fn spawn_memory_log() {
     std::thread::spawn(|| {
         const MB: u64 = 1024 * 1024;
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_secs(5));
             let resident = horizon_threads::process_memory::resident_bytes();
             let left = horizon_threads::process_memory::available_bytes();
             match (resident, left) {
