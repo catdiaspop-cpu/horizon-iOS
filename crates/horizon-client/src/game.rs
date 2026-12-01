@@ -22287,7 +22287,13 @@ fn build_renderer(
     // Made here when the worker did not: the renderer's own fallback has no LabPBR maps.
     let prepared = Some(prepared.unwrap_or_else(|| prepare_renderer_textures(pack)));
     let atlas_pixels = atlas.pixels();
-    let mut renderer = pollster::block_on(Renderer::new(
+    // The future is boxed: an `async fn`'s whole body is its state machine, and `Renderer::new`'s
+    // is the largest in the game (every pipeline and texture of a frame lives in it). On a phone
+    // the main thread's stack is one megabyte - a tenth of the desktop's - and the title screen
+    // builds a second renderer from inside winit's own callback, where the frames above have
+    // already taken a share of it: the run died on the stack guard page with no panic and no log
+    // line. Boxed, the state machine is on the heap like everything else it allocates.
+    let mut renderer = pollster::block_on(Box::pin(Renderer::new(
         window,
         offscreen,
         &assets.pixels.get(),
@@ -22313,7 +22319,7 @@ fn build_renderer(
         shader_pack.draws_flat,
         shader_pack.linear,
         shader_pack.hdr_float,
-    ))?;
+    )))?;
     renderer.hud.sprite_animations = atlas
         .sprite_animations
         .iter()
@@ -22363,7 +22369,13 @@ fn loading_renderer(
     if let Some(atlas) = atlas {
         atlas.font.reset_cache();
     }
-    let mut renderer = pollster::block_on(Renderer::new(
+    // The future is boxed: an `async fn`'s whole body is its state machine, and `Renderer::new`'s
+    // is the largest in the game (every pipeline and texture of a frame lives in it). On a phone
+    // the main thread's stack is one megabyte - a tenth of the desktop's - and the title screen
+    // builds a second renderer from inside winit's own callback, where the frames above have
+    // already taken a share of it: the run died on the stack guard page with no panic and no log
+    // line. Boxed, the state machine is on the heap like everything else it allocates.
+    let mut renderer = pollster::block_on(Box::pin(Renderer::new(
         window,
         offscreen,
         &[255, 255, 255, 255],
@@ -22387,7 +22399,7 @@ fn loading_renderer(
         false,
         false,
         false,
-    ))?;
+    )))?;
     if let Some(atlas) = atlas {
         renderer.hud.sprite_animations = atlas
             .sprite_animations
