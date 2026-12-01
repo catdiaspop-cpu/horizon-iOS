@@ -107,6 +107,36 @@ impl Reuse {
     }
 }
 
+/// Runs `build` on a thread with a large stack, on iOS only.
+///
+/// `naga` walks a shader's tree by recursion - the mod post pass keeps a 64 MiB thread for
+/// exactly that reason ("naga walks a big pass deeply: the render thread's stack is no guide") -
+/// and iOS gives the main thread one megabyte where a desktop gives it eight. The title screen's
+/// second renderer ended on the stack's guard page inside this call: no panic, no report, just
+/// the last line of the log. Desktop builds stay on the caller's stack.
+fn big_stack<T: Send>(build: impl FnOnce() -> T + Send) -> T {
+    #[cfg(target_os = "ios")]
+    {
+        let mut joined = None;
+        std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new()
+                .name("shader compile".into())
+                .stack_size(64 << 20)
+                .spawn_scoped(scope, build)
+                .expect("a thread with a large stack to compile a shader on");
+            joined = Some(thread.join());
+        });
+        match joined.expect("the shader's result") {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        build()
+    }
+}
+
 /// A device whose shader modules, layouts and render pipelines come from a
 /// [`Reuse`] when one with the same descriptor is kept.
 pub struct On<'a> {
@@ -120,8 +150,9 @@ impl On<'_> {
         descriptor: wgpu::ShaderModuleDescriptor<'_>,
     ) -> wgpu::ShaderModule {
         let key = format!("{descriptor:?}");
+        let device = self.device;
         self.reuse.shaders.get(key, self.generation, || {
-            self.device.create_shader_module(descriptor)
+            big_stack(move || device.create_shader_module(descriptor))
         })
     }
     pub fn create_bind_group_layout(
@@ -147,8 +178,9 @@ impl On<'_> {
         descriptor: &wgpu::RenderPipelineDescriptor<'_>,
     ) -> wgpu::RenderPipeline {
         let key = format!("{descriptor:?}");
+        let device = self.device;
         self.reuse.render.get(key, self.generation, || {
-            self.device.create_render_pipeline(descriptor)
+            big_stack(move || device.create_render_pipeline(descriptor))
         })
     }
 }

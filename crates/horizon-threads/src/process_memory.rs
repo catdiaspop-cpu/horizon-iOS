@@ -124,6 +124,35 @@ pub fn resident_bytes() -> Option<u64> {
     None
 }
 
+/// How much of the calling thread's stack is in use, in bytes: `pthread_get_stackaddr_np` over
+/// `pthread_get_stacksize_np`. iOS gives the main thread one megabyte where a desktop gives it
+/// eight, and a shader compiler that recurses through a deep tree ends a run on the guard page
+/// with no panic and no report - so the log says how much room the frame that ended it had.
+#[cfg(target_vendor = "apple")]
+pub fn stack_used_bytes() -> Option<u64> {
+    // SAFETY: both calls take the calling thread's own handle and report its stack's bounds;
+    // `thread` is `pthread_self`, which libSystem owns.
+    unsafe extern "C" {
+        fn pthread_self() -> libc::pthread_t;
+        fn pthread_get_stackaddr_np(thread: libc::pthread_t) -> *mut std::ffi::c_void;
+        fn pthread_get_stacksize_np(thread: libc::pthread_t) -> usize;
+    }
+    // SAFETY: as above; the address of a local is inside this thread's stack by definition.
+    unsafe {
+        let thread = pthread_self();
+        let top = pthread_get_stackaddr_np(thread) as usize;
+        let size = pthread_get_stacksize_np(thread);
+        let here = std::ptr::addr_of!(size) as usize;
+        Some(here.saturating_sub(top.saturating_sub(size)) as u64)
+    }
+}
+
+/// A system without those calls: the log says nothing about the stack.
+#[cfg(not(target_vendor = "apple"))]
+pub fn stack_used_bytes() -> Option<u64> {
+    None
+}
+
 /// The bytes this app may still allocate before the system kills it: `os_proc_available_memory`,
 /// which on iOS is a fraction of the device's RAM and shrinks as the phone's other apps fill it.
 /// `hw.memsize` answers a different question - what the hardware has - and building a world for

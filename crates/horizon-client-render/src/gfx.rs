@@ -2789,6 +2789,12 @@ impl Renderer {
         let reuse = previous.map_or_else(Default::default, |r| r.reuse.clone());
         let generation = reuse.begin();
         let kept = reuse.on(&device);
+        if let Some(used) = horizon_threads::process_memory::stack_used_bytes() {
+            log::info!(
+                "Horizon renderer: {} KB of stack in use before the pipelines",
+                used / 1024
+            );
+        }
         let pipelines_step = crate::spans::startup::step("renderer.pipelines_textures");
         let terrain_step = crate::spans::startup::step("renderer.terrain_pipelines");
         let gpu_timer = timing::GpuTimer::new(&device, &queue);

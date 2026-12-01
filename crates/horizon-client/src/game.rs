@@ -22353,6 +22353,12 @@ fn loading_renderer(
     static FORCEFIELD: [u8; 4] = [0; 4];
     static EMPTY_HUD: [u8; 4] = [0, 0, 0, 255];
     static EMPTY_GLINT: [u8; 4] = [0; 4];
+    if let Some(used) = horizon_threads::process_memory::stack_used_bytes() {
+        log::info!(
+            "Horizon: the loading renderer starts with {} KB of stack in use",
+            used / 1024
+        );
+    }
     let panorama = panorama
         .cloned()
         .unwrap_or_else(|| Arc::new(horizon_client::gfx::panorama::Faces::colour([0; 4])));
