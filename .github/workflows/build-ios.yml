@@ -174,14 +174,15 @@ jobs:
                   lines += open(name, encoding="utf-8", errors="replace").read().splitlines()
               except OSError:
                   pass
+          ansi = re.compile(r"\x1b\[[0-9;]*m")
+          lines = [ansi.sub("", l) for l in lines]
           summary = []
           errors = [l for l in lines if re.match(r"^\s*(error(\[E\d+\])?:|--> |warning: unused)", l)]
-          if not errors:
-              # The step failed without a line that reads like a diagnostic (cargo's own exit 101,
-              # a runner that ran out of room, something killed): annotate the ends of the log, the
-              # only part of a failed run a reader outside the runner can see.
-              # The tail first: the annotations keep the first forty, and the failure is at the end.
-              errors = [l for l in (lines[-60:] + lines[:20]) if l.strip()]
+          # The end of the log in one annotation, always: GitHub keeps about ten annotations from a
+          # step, and a step that fails without a line that reads like a diagnostic - cargo's own
+          # exit 101, a runner out of room, something killed - is only readable here.
+          if lines:
+              print("::error::" + " | ".join(l.strip() for l in lines[-30:] if l.strip())[:8000])
           summary += errors[-40:]
           summary += ["", "last 40 lines:"] + lines[-40:]
           with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a", encoding="utf-8") as out:
