@@ -176,6 +176,11 @@ jobs:
                   pass
           summary = []
           errors = [l for l in lines if re.match(r"^\s*(error(\[E\d+\])?:|--> |warning: unused)", l)]
+          if not errors:
+              # The step failed without a line that reads like a diagnostic (cargo's own exit 101,
+              # a runner that ran out of room, something killed): annotate the ends of the log, the
+              # only part of a failed run a reader outside the runner can see.
+              errors = [l for l in (lines[:40] + lines[-40:]) if l.strip()]
           summary += errors[-40:]
           summary += ["", "last 40 lines:"] + lines[-40:]
           with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a", encoding="utf-8") as out:
