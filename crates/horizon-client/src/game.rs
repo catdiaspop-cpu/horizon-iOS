@@ -15357,7 +15357,15 @@ impl Game<'_> {
     }
     /// The renderer for the window, with the current block sprites, GUI
     /// atlas and world border texture.
-    fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {
+    fn new_renderer(&mut self, window: Arc<Window>) -> Result<Renderer> {
+        #[cfg(target_os = "ios")]
+        {
+            // A device of its own, as the title screen's is built (see `set_ui`): on the phone
+            // a renderer built on the live device never came out of its build.
+            self.renderer = None;
+            log::info!("Horizon: the title screen's renderer is released before the world's");
+            horizon_client::logging::flush();
+        }
         self.renderer_for(window, &self.pack, &self.gui)
     }
     /// Rebuild GPU-owned state after the backend reports device loss.
@@ -22358,6 +22366,9 @@ fn loading_renderer(
             "Horizon: the loading renderer starts with {} KB of stack in use",
             used / 1024
         );
+        // On disk before the build: the log writer is another thread, and a fault inside the
+        // build would take the lines still in its channel with it.
+        horizon_client::logging::flush();
     }
     let panorama = panorama
         .cloned()
@@ -23021,7 +23032,15 @@ impl Loading {
         // main thread that stays away too long, and the last line then says where it was.
         let mut step = Instant::now();
         let mut mark = |what: &str| {
-            log::info!("Horizon: {what} in {} ms", step.elapsed().as_millis());
+            // The stack in use too: a phone's main thread has one megabyte, and a build that
+            // ends on its guard page leaves no line behind unless the lines before it are on
+            // disk, so each step says how much of the stack the next one starts with.
+            let stack = horizon_threads::process_memory::stack_used_bytes()
+                .map_or_else(String::new, |used| format!(", {} KB of stack in use", used / 1024));
+            log::info!(
+                "Horizon: {what} in {} ms{stack}",
+                step.elapsed().as_millis()
+            );
             horizon_client::logging::flush();
             step = Instant::now();
         };
@@ -23038,10 +23057,26 @@ impl Loading {
             return;
         };
         let offscreen = self.options.as_ref().is_some_and(|o| o.offscreen);
-        if let Some(renderer) = &mut self.renderer {
-            renderer.release_surface();
+        // iOS: the title screen's renderer is built on a device of its own, the way the boot
+        // screen's was. A renderer built on the live device - the previous one's spare surface,
+        // its kept pipelines and layouts - is where two runs on the phone ended inside the
+        // build, with the log stopping at the line the build began with; the build on a device
+        // of its own has never failed. The old renderer goes first so only one device is open
+        // at a time, and the shaders the new device compiles again are compiled on `reuse`'s
+        // large-stack thread. Desktop keeps the device: a reload there is seconds of shader
+        // compilation it would otherwise do again.
+        #[cfg(target_os = "ios")]
+        {
+            self.renderer = None;
+            mark("the title renderer's device is released");
         }
-        mark("the title renderer's surface is released");
+        #[cfg(not(target_os = "ios"))]
+        {
+            if let Some(renderer) = &mut self.renderer {
+                renderer.release_surface();
+            }
+            mark("the title renderer's surface is released");
+        }
         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
         let _step = startup::step("renderer.title_artwork");
         match loading_renderer(

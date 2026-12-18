@@ -2469,6 +2469,29 @@ fn startup_step(step: std::fmt::Arguments) {
     log::info!("Horizon renderer: {step}");
     log::logger().flush();
 }
+/// A step of a renderer's build on iOS, on disk before the next one starts.
+///
+/// iOS gives the main thread one megabyte of stack where a desktop gives it eight, and a fault
+/// in the middle of the build - inside wgpu, inside Metal, or on a recursion of the driver's
+/// compiler - ends the run with no panic and no report. The log is written by another thread
+/// through a channel, so the lines that were logged just before the fault may still be in it:
+/// only a flushed line is known to have happened. Each step carries how much of the stack the
+/// build had used when it began, which is the number that says whether the guard page was the
+/// wall. Desktop builds log as they always did.
+fn build_step(step: std::fmt::Arguments<'_>) {
+    #[cfg(target_os = "ios")]
+    {
+        let stack = horizon_threads::process_memory::stack_used_bytes().map_or_else(
+            String::new,
+            |used| format!(" ({} KB of stack in use)", used / 1024),
+        );
+        startup_step(format_args!("{step}{stack}"));
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = step;
+    }
+}
 /// How far the first frame on a new device got, for `startup_step`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FirstFrame {
@@ -2632,6 +2655,14 @@ impl Renderer {
         linear_pack: bool,
         hdr_float: bool,
     ) -> Result<Self> {
+        build_step(format_args!(
+            "the build begins on {}",
+            if previous.is_some() {
+                "the previous renderer's device"
+            } else {
+                "a device of its own"
+            }
+        ));
         let Opened {
             instance,
             surface,
@@ -2645,6 +2676,7 @@ impl Renderer {
             // window.
             Some(renderer) => {
                 describe_adapter(&renderer.adapter);
+                build_step(format_args!("the previous renderer's device is reused"));
                 check_layers(&renderer.adapter, layers)?;
                 Opened {
                     surface: if offscreen {
@@ -2655,6 +2687,11 @@ impl Renderer {
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .take();
+                        if spare.is_some() {
+                            build_step(format_args!("the previous renderer's surface is taken over"));
+                        } else {
+                            build_step(format_args!("a surface is made again on the same instance"));
+                        }
                         Some(match spare {
                             Some(surface) => surface,
                             None => renderer.instance.create_surface(window.clone())?,
@@ -2718,6 +2755,7 @@ impl Renderer {
                 ));
             }
             surface.configure(&device, &config);
+            build_step(format_args!("the surface is configured"));
             let hdr_output = hdr::output(&caps);
             crate::graphics::offer_hdr(hdr_output.is_some());
             if previous.is_none() {
@@ -2789,12 +2827,7 @@ impl Renderer {
         let reuse = previous.map_or_else(Default::default, |r| r.reuse.clone());
         let generation = reuse.begin();
         let kept = reuse.on(&device);
-        if let Some(used) = horizon_threads::process_memory::stack_used_bytes() {
-            log::info!(
-                "Horizon renderer: {} KB of stack in use before the pipelines",
-                used / 1024
-            );
-        }
+        build_step(format_args!("the pipelines start"));
         let pipelines_step = crate::spans::startup::step("renderer.pipelines_textures");
         let terrain_step = crate::spans::startup::step("renderer.terrain_pipelines");
         let gpu_timer = timing::GpuTimer::new(&device, &queue);
@@ -3263,6 +3296,7 @@ impl Renderer {
             Some(alpha_blend),
         );
         drop(terrain_step);
+        build_step(format_args!("the terrain pipelines are built"));
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Horizon globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -3508,6 +3542,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let (atlas_pixels, atlas_width, atlas_height) = hud_atlas;
+        build_step(format_args!("the block sprites are uploaded"));
         let limit = device.limits().max_texture_dimension_2d;
         if atlas_width.max(atlas_height) > limit {
             return Err(format!(
@@ -3601,6 +3636,7 @@ impl Renderer {
             &glint_sampler,
         )?;
         hud.atlas_texture = Some(atlas.clone());
+        build_step(format_args!("the GUI atlas is uploaded"));
         let entity_step = crate::spans::startup::step("renderer.entity_pipelines");
         let entity_shader = kept.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon entities"),
@@ -4282,6 +4318,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        build_step(format_args!("the entity pipelines are built"));
         drop(entity_step);
         // WorldBorderRenderer: misc/forcefield.png as a MipmappedTexture
         // (repeat, linear minification with mipmaps, nearest magnification).
@@ -4546,6 +4583,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let entity_capacity = 1 << 14;
+        build_step(format_args!("the world border and the screens' pipelines are built"));
         let entity_skin = entity_skin::EntitySkin::new(
             &device,
             animate::SpriteAnimator::compute(&adapter, &device),
@@ -4749,13 +4787,14 @@ impl Renderer {
             frame_format,
         );
         let panorama = panorama::Panorama::new(&device, frame_format, panorama_faces);
+        build_step(format_args!("the rest of the pipelines and textures are built"));
         drop(pipelines_step);
         reuse.finish(generation);
         if previous.is_some() {
-            log::info!(
-                "Horizon renderer: rebuilt on the same device ({} shader modules, layouts and pipelines kept)",
+            build_step(format_args!(
+                "rebuilt on the same device ({} shader modules, layouts and pipelines kept)",
                 reuse.len()
-            );
+            ));
         }
         if previous.is_none() {
             startup_step(format_args!(
@@ -4771,6 +4810,7 @@ impl Renderer {
             ));
         }
         let world_primitives = world_primitives::WorldPrimitives::new(&device, frame_format);
+        build_step(format_args!("the renderer is built"));
         Ok(Self {
             display: DisplayWatch::default(),
             display_fresh: false,
