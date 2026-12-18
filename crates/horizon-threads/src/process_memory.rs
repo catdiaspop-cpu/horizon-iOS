@@ -124,33 +124,43 @@ pub fn resident_bytes() -> Option<u64> {
     None
 }
 
-/// How much of the calling thread's stack is in use, in bytes: `pthread_get_stackaddr_np` over
-/// `pthread_get_stacksize_np`. iOS gives the main thread one megabyte where a desktop gives it
-/// eight, and a shader compiler that recurses through a deep tree ends a run on the guard page
-/// with no panic and no report - so the log says how much room the frame that ended it had.
-#[cfg(target_vendor = "apple")]
-pub fn stack_used_bytes() -> Option<u64> {
-    // SAFETY: both calls take the calling thread's own handle and report its stack's bounds;
-    // `thread` is `pthread_self`, which libSystem owns.
-    unsafe extern "C" {
-        fn pthread_self() -> libc::pthread_t;
-        fn pthread_get_stackaddr_np(thread: libc::pthread_t) -> *mut std::ffi::c_void;
-        fn pthread_get_stacksize_np(thread: libc::pthread_t) -> usize;
-    }
-    // SAFETY: as above; the address of a local is inside this thread's stack by definition.
-    unsafe {
-        let thread = pthread_self();
-        let top = pthread_get_stackaddr_np(thread) as usize;
-        let size = pthread_get_stacksize_np(thread);
-        let here = std::ptr::addr_of!(size) as usize;
-        Some(here.saturating_sub(top.saturating_sub(size)) as u64)
-    }
+/// Where `main`'s frame starts, recorded by [`note_stack_top`]: the base the stack numbers count
+/// from.
+static STACK_TOP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Records the top of the stack `main` runs on, for [`stack_used_bytes`]: call it first thing in
+/// `main`.
+///
+/// The first version of this measured the stack with `pthread_get_stackaddr_np` and
+/// `pthread_get_stacksize_np`, and on a phone's main thread the size it answers with moves as the
+/// stack grows: the numbers went *down* the deeper the stack was (314 KB at the top of the boot
+/// screen's build, 102 KB inside it, and 216 KB then 112 KB across the title screen's). A base
+/// taken once, here, and the address of a local taken later give how far below it the stack has
+/// gone, which is the number that says whether the guard page is the wall: a phone's main thread
+/// has one megabyte of stack, and iOS counts the frames from here down.
+pub fn note_stack_top() {
+    let marker = 0u8;
+    let here = std::ptr::addr_of!(marker) as usize;
+    let _ = STACK_TOP.compare_exchange(
+        0,
+        here,
+        std::sync::atomic::Ordering::Relaxed,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
-/// A system without those calls: the log says nothing about the stack.
-#[cfg(not(target_vendor = "apple"))]
+/// How far below `main`'s frame the calling thread's stack has grown, in bytes: what is left of
+/// its stack is that stack, one megabyte on a phone's main thread, minus this.
+///
+/// `None` before [`note_stack_top`] has run.
 pub fn stack_used_bytes() -> Option<u64> {
-    None
+    let top = STACK_TOP.load(std::sync::atomic::Ordering::Relaxed);
+    if top == 0 {
+        return None;
+    }
+    let marker = 0u8;
+    let here = std::ptr::addr_of!(marker) as usize;
+    Some(top.saturating_sub(here) as u64)
 }
 
 /// The bytes this app may still allocate before the system kills it: `os_proc_available_memory`,

@@ -95,6 +95,10 @@ fn prepare_platform() {
 
 /// Start the game with trait mods in dispatch order.
 pub fn main_with(mods: crate::mod_api::Mods) {
+    // First: where this thread's stack starts, the base `stack_used_bytes` counts from. iOS gives
+    // the main thread one megabyte, and a build of the renderer that ends on its guard page leaves
+    // no report - only the numbers in the log, which have to be measured from here.
+    horizon_threads::process_memory::note_stack_top();
     #[cfg(target_os = "ios")]
     prepare_platform();
     // First: a trait injection into anything below (logging, the crash handler) calls its mod.

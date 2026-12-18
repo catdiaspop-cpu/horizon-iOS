@@ -22266,6 +22266,24 @@ fn prepare_renderer_textures(pack: &PackResources) -> horizon_client::gfx::Prepa
     )
 }
 
+/// A statement of a renderer's build on iOS, on disk before the next one runs: how far down the
+/// stack it is, so the last line of a log from a device says which statement the run ended in.
+///
+/// The log is written by another thread through a channel; a line that was logged but not flushed
+/// may still be in it when the process goes, and a fault inside the build - the stack's guard page,
+/// Metal, wgpu - goes with no panic and no report. These steps are what is left to read.
+fn build_note(what: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        let stack = horizon_threads::process_memory::stack_used_bytes()
+            .map_or_else(String::new, |used| format!(", {used} bytes down the stack"));
+        log::info!("Horizon: {what}{stack}");
+        horizon_client::logging::flush();
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = what;
+}
+
 /// Upload pack textures and create the renderer on the window's device.
 fn build_renderer(
     window: Arc<Window>,
@@ -22301,7 +22319,7 @@ fn build_renderer(
     // builds a second renderer from inside winit's own callback, where the frames above have
     // already taken a share of it: the run died on the stack guard page with no panic and no log
     // line. Boxed, the state machine is on the heap like everything else it allocates.
-    let mut renderer = pollster::block_on(Box::pin(Renderer::new(
+    let future = Box::pin(Renderer::new(
         window,
         offscreen,
         &assets.pixels.get(),
@@ -22327,7 +22345,10 @@ fn build_renderer(
         shader_pack.draws_flat,
         shader_pack.linear,
         shader_pack.hdr_float,
-    )))?;
+    ));
+    build_note("the world renderer's future is made");
+    let mut renderer = pollster::block_on(future)?;
+    build_note("the world renderer's build returned");
     renderer.hud.sprite_animations = atlas
         .sprite_animations
         .iter()
@@ -22373,6 +22394,7 @@ fn loading_renderer(
     let panorama = panorama
         .cloned()
         .unwrap_or_else(|| Arc::new(horizon_client::gfx::panorama::Faces::colour([0; 4])));
+    build_note("the title panorama is taken");
     let (pixels, width, height) = atlas.map_or((EMPTY_HUD.as_slice(), 1, 1), |a| {
         (a.pixels.as_slice(), a.width, a.height)
     });
@@ -22380,19 +22402,21 @@ fn loading_renderer(
         .map_or((EMPTY_GLINT.as_slice(), 1, 1), |a| {
             (a.glint.0.as_slice(), a.glint.1, a.glint.2)
         });
+    build_note("the atlas' pixels are read");
     // A glyph rasterized into an earlier texture is not in these pixels; the
     // new texture gets it again when the character is drawn (see
     // `build_renderer`).
     if let Some(atlas) = atlas {
         atlas.font.reset_cache();
     }
+    build_note("the font's glyphs are forgotten");
     // The future is boxed: an `async fn`'s whole body is its state machine, and `Renderer::new`'s
     // is the largest in the game (every pipeline and texture of a frame lives in it). On a phone
     // the main thread's stack is one megabyte - a tenth of the desktop's - and the title screen
     // builds a second renderer from inside winit's own callback, where the frames above have
     // already taken a share of it: the run died on the stack guard page with no panic and no log
     // line. Boxed, the state machine is on the heap like everything else it allocates.
-    let mut renderer = pollster::block_on(Box::pin(Renderer::new(
+    let future = Box::pin(Renderer::new(
         window,
         offscreen,
         &[255, 255, 255, 255],
@@ -22416,7 +22440,10 @@ fn loading_renderer(
         false,
         false,
         false,
-    )))?;
+    ));
+    build_note("the loading renderer's future is made");
+    let mut renderer = pollster::block_on(future)?;
+    build_note("the loading renderer's build returned");
     if let Some(atlas) = atlas {
         renderer.hud.sprite_animations = atlas
             .sprite_animations
