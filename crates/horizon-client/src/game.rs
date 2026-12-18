@@ -22313,6 +22313,9 @@ fn build_renderer(
     // Made here when the worker did not: the renderer's own fallback has no LabPBR maps.
     let prepared = Some(prepared.unwrap_or_else(|| prepare_renderer_textures(pack)));
     let atlas_pixels = atlas.pixels();
+    // Held in a binding of its own: the future is built before it is polled, so what it borrows
+    // has to outlive the statement that makes it, and `get` hands back an owned value.
+    let sprite_pixels = assets.pixels.get();
     // The future is boxed: an `async fn`'s whole body is its state machine, and `Renderer::new`'s
     // is the largest in the game (every pipeline and texture of a frame lives in it). On a phone
     // the main thread's stack is one megabyte - a tenth of the desktop's - and the title screen
@@ -22322,7 +22325,7 @@ fn build_renderer(
     let future = Box::pin(Renderer::new(
         window,
         offscreen,
-        &assets.pixels.get(),
+        &sprite_pixels,
         assets.sprite_size,
         assets.sprite_minimum_size,
         assets.texture_layers,
